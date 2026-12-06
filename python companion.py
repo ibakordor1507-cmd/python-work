@@ -2,8 +2,183 @@ import streamlit as st
 import numpy as np
 import io
 import contextlib
+import json
+import os
+import hashlib
+import re
+import secrets
+import string
 st.set_page_config(page_title="Python Helper", page_icon="🐍", layout="wide")
-st.title("🐍 Python Study Companion & Coding Lab")
+DATA_FILE = "user_progress.json"
+# ---------------------------------------------------------
+# HELPER FUNCTIONS FOR VALIDATION, LOGIN & PROGRESS SAVING
+# ---------------------------------------------------------
+def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def is_valid_gmail(email):
+    pattern = r"^[a-zA-Z0-9._%+-]+@gmail\.com$"
+    return bool(re.match(pattern, email.strip().lower()))
+
+def check_password_strength(password):
+    weak_passwords = {
+        "password", "12345678", "123456789", "qwerty123",
+        "admin123", "welcome1", "python123", "iloveyou", "pass@123"
+    }
+    errors = []
+    if len(password) < 8:
+        errors.append("At least 8 characters long")
+    if not re.search(r"[A-Z]", password):
+        errors.append("At least one uppercase letter (A–Z)")
+    if not re.search(r"[a-z]", password):
+        errors.append("At least one lowercase letter (a–z)")
+    if not re.search(r"\d", password):
+        errors.append("At least one number (0–9)")
+    if not re.search(r"[!@#$%^&*(),.?\":{}|<>_\-+=/\\[\]~`]", password):
+        errors.append("At least one special character (!@#$%^&*)")
+    if password.lower() in weak_passwords:
+        errors.append("Cannot be a common or easily guessed password")
+    return errors
+def suggest_strong_password():
+    words = ["Py", "Code", "Data", "Logic", "Loop", "Num", "Algo", "Byte"]
+    specials = "!@#$%&*"
+    part1 = secrets.choice(words)
+    part2 = secrets.choice(words).lower()
+    digits = "".join(secrets.choice(string.digits) for _ in range(3))
+    sym = secrets.choice(specials)
+    return f"{part1}{sym}{part2}{digits}"
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {}
+    try:
+        with open(DATA_FILE, "r") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+def save_data(data):
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f, indent=4)
+def mark_topic_completed(topic_id):
+    email = st.session_state.get("user_email")
+    if email:
+        data = load_data()
+        if email in data:
+            if topic_id not in data[email]["completed_topics"]:
+                data[email]["completed_topics"].append(topic_id)
+                save_data(data)
+def save_quiz_score(score, total):
+    email = st.session_state.get("user_email")
+    if email:
+        data = load_data()
+        if email in data:
+            if score > data[email].get("best_quiz_score", 0):
+                data[email]["best_quiz_score"] = score
+            data[email]["quiz_total"] = total
+            save_data(data)
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+if "user_email" not in st.session_state:
+    st.session_state.user_email = ""
+if "username" not in st.session_state:
+    st.session_state.username = ""
+if "suggested_pw" not in st.session_state:
+    st.session_state.suggested_pw = suggest_strong_password()
+if not st.session_state.logged_in:
+    st.title("🐍 Python Study Companion")
+    st.subheader("🔐 Student Login & Progress Tracker")
+    st.write("Sign in with your **@gmail.com** account to save your coding progress and quiz scores.")
+
+    tab_login, tab_register = st.tabs(["Login", "Create Account"])
+
+    with tab_login:
+        login_email = st.text_input("Gmail Address", placeholder="yourname@gmail.com", key="login_email").strip().lower()
+        login_pass = st.text_input("Password", type="password", key="login_pass")
+        if st.button("Login"):
+            data = load_data()
+            if not is_valid_gmail(login_email):
+                st.error("Please enter a valid @gmail.com address.")
+            elif login_email in data and data[login_email]["password"] == hash_password(login_pass):
+                st.session_state.logged_in = True
+                st.session_state.user_email = login_email
+                st.session_state.username = data[login_email]["username"]
+                st.rerun()
+            else:
+                st.error("Invalid Gmail address or password.")
+
+    with tab_register:
+        new_name = st.text_input("Username (Your Display Name)", placeholder="e.g., Ibakordor", key="reg_name").strip()
+        new_email = st.text_input("Gmail Account (Only @gmail.com allowed)", placeholder="yourname@gmail.com", key="reg_email").strip().lower()
+        new_pass = st.text_input("Create Strong Password", type="password", key="reg_pass")
+        confirm_pass = st.text_input("Confirm Password", type="password", key="reg_confirm")
+
+        col_sug1, col_sug2 = st.columns([3, 1])
+        with col_sug1:
+            st.info(f"💡 **Strong Password Suggestion:** `{st.session_state.suggested_pw}`")
+        with col_sug2:
+            if st.button("🔄 New Suggestion"):
+                st.session_state.suggested_pw = suggest_strong_password()
+                st.rerun()
+
+        st.caption(
+            "Password rules: Minimum **8 characters**, with at least **1 uppercase**, **1 lowercase**, "
+            "**1 number**, and **1 special character** (`!@#$%^&*`)."
+        )
+
+        if st.button("Create Account"):
+            data = load_data()
+            pw_errors = check_password_strength(new_pass)
+
+            if not new_name:
+                st.warning("Please enter your username.")
+            elif not is_valid_gmail(new_email):
+                st.error("Only valid **@gmail.com** accounts are accepted (e.g., `student@gmail.com`).")
+            elif new_email in data:
+                st.error("This Gmail account is already registered. Please log in instead.")
+            elif pw_errors:
+                st.error("Your password is too weak! Please include:\n- " + "\n- ".join(pw_errors))
+            elif new_pass != confirm_pass:
+                st.error("Passwords do not match.")
+            else:
+                data[new_email] = {
+                    "username": new_name,
+                    "password": hash_password(new_pass),
+                    "completed_topics": [],
+                    "best_quiz_score": 0,
+                    "quiz_total": 10
+                }
+                save_data(data)
+                st.success(f"Account created for **{new_name}** (`{new_email}`)! Switch to the Login tab to sign in.")
+
+    st.stop()
+
+current_email = st.session_state.user_email
+current_user = st.session_state.username
+all_users_data = load_data()
+user_record = all_users_data.get(
+    current_email,
+    {"username": current_user, "completed_topics": [], "best_quiz_score": 0, "quiz_total": 10}
+)
+completed_list = user_record.get("completed_topics", [])
+TOTAL_TOPICS = 28
+
+st.title("🐍 Python Study Companion")
+
+
+st.sidebar.markdown(f"### 👤 Welcome, **{current_user}**!")
+st.sidebar.caption(f"📧 {current_email}")
+progress_pct = min(len(completed_list) / TOTAL_TOPICS, 1.0)
+st.sidebar.progress(progress_pct)
+st.sidebar.caption(f"Topics Practiced: **{len(completed_list)} / {TOTAL_TOPICS}**")
+st.sidebar.caption(f"Best Quiz Score: **{user_record.get('best_quiz_score', 0)} / {user_record.get('quiz_total', 10)}**")
+
+if st.sidebar.button("🚪 Logout"):
+    st.session_state.logged_in = False
+    st.session_state.user_email = ""
+    st.session_state.username = ""
+    st.rerun()
+
+st.sidebar.markdown("---")
+
 choice = st.sidebar.radio(
     "Choose a Module:",
     [
@@ -14,10 +189,14 @@ choice = st.sidebar.radio(
         "Interactive Syllabus Quiz"
     ]
 )
+
 def learn_and_code(title, definition, example_code, key_id=None):
     if key_id is None:
         key_id = title
-    with st.expander(f"📘 {title}", expanded=False):
+    is_done = key_id in completed_list
+    badge = "✅ " if is_done else "📘 "
+
+    with st.expander(f"{badge}{title}", expanded=False):
         st.write(definition)
         st.markdown("**Example:**")
         st.code(example_code, language="python")
@@ -39,8 +218,11 @@ def learn_and_code(title, definition, example_code, key_id=None):
                         exec(user_code, {"np": np})
                     res = output_buffer.getvalue()
                     st.code(res if res else "(Executed with no print output)", language="text")
+                    mark_topic_completed(key_id)
+                    st.toast(f"Progress saved for: {title}!")
                 except Exception as e:
                     st.error(f"{type(e).__name__}: {e}")
+
 if choice == "Unit I: Introduction and the different Data Types":
     st.header("Unit I: Introduction & Data Types")
     st.subheader("1. What is Python?")
@@ -112,6 +294,8 @@ if choice == "Unit I: Introduction and the different Data Types":
             "Represents an immutable sequence of numbers, commonly used in loops.",
             'r = range(1, 5)\nprint(list(r))',
         )
+
+
 elif choice == "Unit II: Control structure and exceptional handling":
     st.header("Unit II: Control Structures & Exception Handling")
     st.write(
@@ -198,6 +382,8 @@ elif choice == "Unit II: Control structure and exceptional handling":
             "Raised when Python cannot find the module you are trying to `import`.",
             'try:\n    import non_existent_library\nexcept ModuleNotFoundError:\n    print("Module is not installed!")',
         )
+
+
 elif choice == "Unit III: Functions, Scope of variables Recursion":
     st.header("Unit III: Modular Programming — Functions, Scope of variables & Recursion")
     st.subheader("1. Definitions")
@@ -262,6 +448,8 @@ elif choice == "Unit III: Functions, Scope of variables Recursion":
             "In the Fibonacci sequence (`0, 1, 1, 2, 3, 5...`), each term is the sum of the two previous terms (`fib(n) = fib(n-1) + fib(n-2)`).",
             'def fib(n):\n    if n <= 1:\n        return n\n    return fib(n - 1) + fib(n - 2)\n\nprint([fib(i) for i in range(6)])',
         )
+
+
 elif choice == "Unit IV: Introduction to NumPy":
     st.header("Unit IV: Numerical Computing with NumPy")
     st.subheader("1. What is NumPy?")
@@ -293,61 +481,99 @@ elif choice == "Unit IV: Introduction to NumPy":
         "Just like lists, NumPy arrays use zero-based indexing (`arr[0]`) and slicing (`arr[start:stop]`). For 2D arrays, use `arr[row, col]`.",
         'import numpy as np\n\narr = np.array([10, 20, 30, 40, 50])\nprint("First:", arr[0])\nprint("Slice [1:4]:", arr[1:4])',
     )
+
+
 elif choice == "Interactive Syllabus Quiz":
-    q1 = st.radio(
-        "1. [Unit I] Which built-in function is used to find the data type of a variable?",
-        ["find()", "datatype()", "type()", "check()"],
-        index=None
-    )
+    st.header("📝 Python Knowledge Check (10 Questions)")
+    st.write("Answer all 10 questions across Units I–IV. Your highest score is saved automatically!")
 
-    q2 = st.radio(
-        "2. [Unit II] Which keyword pair is used in Python to handle exceptions?",
-        ["try / except", "do / catch", "if / else", "error / handle"],
-        index=None
-    )
+    questions = [
+        {
+            "q": "1. [Unit I] Which built-in function is used to find the data type of a variable?",
+            "options": ["find()", "datatype()", "type()", "check()"],
+            "answer": "type()",
+            "explanation": "`type()` returns the class/data type of an object."
+        },
+        {
+            "q": "2. [Unit I] Which collection data type is ordered, immutable (unchangeable), and written with parentheses `()`?",
+            "options": ["list", "tuple", "set", "dict"],
+            "answer": "tuple",
+            "explanation": "Tuples use `()` and cannot be modified after creation."
+        },
+        {
+            "q": "3. [Unit I] What happens when you store duplicate values in a Python `set` like `{1, 2, 2, 3}`?",
+            "options": ["It raises a ValueError", "It keeps all duplicates", "It automatically removes duplicates", "It converts into a list"],
+            "answer": "It automatically removes duplicates",
+            "explanation": "Sets only store unique items, so `{1, 2, 2, 3}` becomes `{1, 2, 3}`."
+        },
+        {
+            "q": "4. [Unit II] Which keyword pair is used in Python to catch and handle runtime exceptions?",
+            "options": ["try / except", "do / catch", "if / else", "error / handle"],
+            "answer": "try / except",
+            "explanation": "Python uses `try` to test risky code and `except` to catch errors."
+        },
+        {
+            "q": "5. [Unit II] Which loop control statement skips the current iteration and jumps to the next iteration?",
+            "options": ["break", "stop", "continue", "pass"],
+            "answer": "continue",
+            "explanation": "`continue` skips the rest of the current loop iteration, whereas `break` exits the loop completely."
+        },
+        {
+            "q": "6. [Unit II] Which exception is raised when you try to access a dictionary key that does not exist?",
+            "options": ["IndexError", "KeyError", "NameError", "AttributeError"],
+            "answer": "KeyError",
+            "explanation": "`KeyError` occurs when a missing key is looked up in a dictionary."
+        },
+        {
+            "q": "7. [Unit III] What is required to stop a recursive function from calling itself infinitely?",
+            "options": ["A global variable", "A base case", "A lambda function", "A loop counter"],
+            "answer": "A base case",
+            "explanation": "A base case provides the stopping condition so recursion terminates safely."
+        },
+        {
+            "q": "8. [Unit III] In what order does Python resolve variable names (the LEGB rule)?",
+            "options": [
+                "Local → Enclosing → Global → Built-in",
+                "Global → Local → Built-in → Enclosing",
+                "Local → Global → Enclosing → Built-in",
+                "Built-in → Global → Local → Enclosing"
+            ],
+            "answer": "Local → Enclosing → Global → Built-in",
+            "explanation": "Python checks Local scope first, then Enclosing, Global, and finally Built-in names."
+        },
+        {
+            "q": "9. [Unit IV] Which Python library is designed for fast multi-dimensional numerical arrays and matrices?",
+            "options": ["NumPy", "math", "random", "csv"],
+            "answer": "NumPy",
+            "explanation": "NumPy provides the `ndarray` structure for fast numerical computing."
+        },
+        {
+            "q": "10. [Unit IV] Which NumPy attribute returns a tuple showing the number of rows and columns in an array?",
+            "options": [".ndim", ".size", ".shape", ".dtype"],
+            "answer": ".shape",
+            "explanation": "`.shape` returns the dimensions as a tuple (e.g., `(2, 3)` for 2 rows and 3 columns)."
+        }
+    ]
 
-    q3 = st.radio(
-        "3. [Unit III] What is required to stop a recursive function from calling itself infinitely?",
-        ["A global variable", "A base case", "A string", "A loop counter"],
-        index=None
-    )
-
-    q4 = st.radio(
-        "4. [Unit IV] Which Python library is designed for fast numerical arrays and matrices?",
-        ["NumPy", "math", "random", "csv"],
-        index=None
-    )
+    user_answers = []
+    for idx, item in enumerate(questions):
+        ans = st.radio(item["q"], item["options"], index=None, key=f"quiz_q_{idx}")
+        user_answers.append(ans)
 
     if st.button("Submit Answers"):
-        if None in (q1, q2, q3, q4):
-            st.warning("Please answer all 4 questions before submitting!")
+        if None in user_answers:
+            st.warning("Please answer all 10 questions before submitting!")
         else:
             score = 0
             st.markdown("---")
-            if q1 == "type()":
-                score += 1
-                st.success("Q1: Correct! `type()` returns the data type of an object.")
-            else:
-                st.error("Q1: Incorrect. The correct answer is `type()`.")
+            for idx, item in enumerate(questions):
+                if user_answers[idx] == item["answer"]:
+                    score += 1
+                    st.success(f"Q{idx + 1}: Correct! {item['explanation']}")
+                else:
+                    st.error(f"Q{idx + 1}: Incorrect (Correct answer: `{item['answer']}`). {item['explanation']}")
 
-            if q2 == "try / except":
-                score += 1
-                st.success("Q2: Correct! `try / except` catches and handles runtime exceptions.")
-            else:
-                st.error("Q2: Incorrect. Python uses `try / except` (not `do / catch`).")
-
-            if q3 == "A base case":
-                score += 1
-                st.success("Q3: Correct! A base case stops further recursive calls.")
-            else:
-                st.error("Q3: Incorrect. Without a base case, recursion runs until a `RecursionError` occurs.")
-
-            if q4 == "NumPy":
-                score += 1
-                st.success("Q4: Correct! NumPy is built for fast multi-dimensional arrays.")
-            else:
-                st.error("Q4: Incorrect. The correct library is `NumPy`.")
-
-            st.subheader(f"Final Score: {score} / 4")
-            if score == 4:
+            save_quiz_score(score, len(questions))
+            st.subheader(f"Final Score: {score} / {len(questions)}")
+            if score == len(questions):
                 st.balloons()
