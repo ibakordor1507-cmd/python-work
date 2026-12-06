@@ -10,9 +10,7 @@ import secrets
 import string
 st.set_page_config(page_title="Python Helper", page_icon="🐍", layout="wide")
 DATA_FILE = "user_progress.json"
-# ---------------------------------------------------------
-# HELPER FUNCTIONS FOR VALIDATION, LOGIN & PROGRESS SAVING
-# ---------------------------------------------------------
+
 def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
 
@@ -106,8 +104,8 @@ if not st.session_state.logged_in:
                 st.error("Invalid Gmail address or password.")
 
     with tab_register:
-        new_name = st.text_input("Username (Your Display Name)", placeholder="e.g., Ibakordor", key="reg_name").strip()
-        new_email = st.text_input("Gmail Account (Only @gmail.com allowed)", placeholder="yourname@gmail.com", key="reg_email").strip().lower()
+        new_name = st.text_input("Username", placeholder="e.g., Ava", key="reg_name").strip()
+        new_email = st.text_input("Gmail Account", placeholder="yourname@gmail.com", key="reg_email").strip().lower()
         new_pass = st.text_input("Create Strong Password", type="password", key="reg_pass")
         confirm_pass = st.text_input("Confirm Password", type="password", key="reg_confirm")
 
@@ -489,49 +487,49 @@ elif choice == "Interactive Syllabus Quiz":
 
     questions = [
         {
-            "q": "1. [Unit I] Which built-in function is used to find the data type of a variable?",
+            "q": "1. Which built-in function is used to find the data type of a variable?",
             "options": ["find()", "datatype()", "type()", "check()"],
             "answer": "type()",
             "explanation": "`type()` returns the class/data type of an object."
         },
         {
-            "q": "2. [Unit I] Which collection data type is ordered, immutable (unchangeable), and written with parentheses `()`?",
+            "q": "2. Which collection data type is ordered, immutable (unchangeable), and written with parentheses `()`?",
             "options": ["list", "tuple", "set", "dict"],
             "answer": "tuple",
             "explanation": "Tuples use `()` and cannot be modified after creation."
         },
         {
-            "q": "3. [Unit I] What happens when you store duplicate values in a Python `set` like `{1, 2, 2, 3}`?",
+            "q": "3. What happens when you store duplicate values in a Python `set` like `{1, 2, 2, 3}`?",
             "options": ["It raises a ValueError", "It keeps all duplicates", "It automatically removes duplicates", "It converts into a list"],
             "answer": "It automatically removes duplicates",
             "explanation": "Sets only store unique items, so `{1, 2, 2, 3}` becomes `{1, 2, 3}`."
         },
         {
-            "q": "4. [Unit II] Which keyword pair is used in Python to catch and handle runtime exceptions?",
+            "q": "4. Which keyword pair is used in Python to catch and handle runtime exceptions?",
             "options": ["try / except", "do / catch", "if / else", "error / handle"],
             "answer": "try / except",
             "explanation": "Python uses `try` to test risky code and `except` to catch errors."
         },
         {
-            "q": "5. [Unit II] Which loop control statement skips the current iteration and jumps to the next iteration?",
+            "q": "5. Which loop control statement skips the current iteration and jumps to the next iteration?",
             "options": ["break", "stop", "continue", "pass"],
             "answer": "continue",
             "explanation": "`continue` skips the rest of the current loop iteration, whereas `break` exits the loop completely."
         },
         {
-            "q": "6. [Unit II] Which exception is raised when you try to access a dictionary key that does not exist?",
+            "q": "6.Which exception is raised when you try to access a dictionary key that does not exist?",
             "options": ["IndexError", "KeyError", "NameError", "AttributeError"],
             "answer": "KeyError",
             "explanation": "`KeyError` occurs when a missing key is looked up in a dictionary."
         },
         {
-            "q": "7. [Unit III] What is required to stop a recursive function from calling itself infinitely?",
+            "q": "7. What is required to stop a recursive function from calling itself infinitely?",
             "options": ["A global variable", "A base case", "A lambda function", "A loop counter"],
             "answer": "A base case",
             "explanation": "A base case provides the stopping condition so recursion terminates safely."
         },
         {
-            "q": "8. [Unit III] In what order does Python resolve variable names (the LEGB rule)?",
+            "q": "8. In what order does Python resolve variable names (the LEGB rule)?",
             "options": [
                 "Local → Enclosing → Global → Built-in",
                 "Global → Local → Built-in → Enclosing",
@@ -542,13 +540,13 @@ elif choice == "Interactive Syllabus Quiz":
             "explanation": "Python checks Local scope first, then Enclosing, Global, and finally Built-in names."
         },
         {
-            "q": "9. [Unit IV] Which Python library is designed for fast multi-dimensional numerical arrays and matrices?",
+            "q": "9. Which Python library is designed for fast multi-dimensional numerical arrays and matrices?",
             "options": ["NumPy", "math", "random", "csv"],
             "answer": "NumPy",
             "explanation": "NumPy provides the `ndarray` structure for fast numerical computing."
         },
         {
-            "q": "10. [Unit IV] Which NumPy attribute returns a tuple showing the number of rows and columns in an array?",
+            "q": "10.Which NumPy attribute returns a tuple showing the number of rows and columns in an array?",
             "options": [".ndim", ".size", ".shape", ".dtype"],
             "answer": ".shape",
             "explanation": "`.shape` returns the dimensions as a tuple (e.g., `(2, 3)` for 2 rows and 3 columns)."
