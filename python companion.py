@@ -8,6 +8,8 @@ import hashlib
 import re
 import secrets
 import string
+import smtplib
+from email.message import EmailMessage
 st.set_page_config(page_title="Python Helper", page_icon="🐍", layout="wide")
 DATA_FILE = "user_progress.json"
 
@@ -45,6 +47,32 @@ def suggest_strong_password():
     digits = "".join(secrets.choice(string.digits) for _ in range(3))
     sym = secrets.choice(specials)
     return f"{part1}{sym}{part2}{digits}"
+def is_valid_phone(phone):
+    # Matches a 10-digit Indian mobile number (with optional +91 prefix)
+    cleaned = re.sub(r"[\s\-]", "", phone)
+    return bool(re.match(r"^(\+91)?[6-9]\d{9}$", cleaned))
+
+def generate_otp():
+    return "".join(secrets.choice(string.digits) for _ in range(6))
+
+def send_otp_email(recipient_email, otp_code):
+    # Use your own Gmail + a 16-character Google App Password (NOT your regular password)
+    sender_email = "YOUR_SENDER_EMAIL@gmail.com"
+    sender_app_password = "YOUR_16_CHAR_APP_PASSWORD"
+
+    msg = EmailMessage()
+    msg["Subject"] = "Python Study Companion — Verify Your Gmail"
+    msg["From"] = sender_email
+    msg["To"] = recipient_email
+    msg.set_content(f"Your 6-digit verification code is: {otp_code}\n\nEnter this code in the app to activate your account.")
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(sender_email, sender_app_password)
+            server.send_message(msg)
+        return True, ""
+    except Exception as e:
+        return False, str(e)
 def load_data():
     if not os.path.exists(DATA_FILE):
         return {}
