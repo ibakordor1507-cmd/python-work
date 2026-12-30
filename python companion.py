@@ -19,12 +19,11 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 
 oauth2 = OAuth2Component(
-    client_id=GOOGLE_CLIENT_ID,
-    client_secret=GOOGLE_CLIENT_SECRET,
-    authorize_endpoint=AUTHORIZE_URL,
-    token_endpoint=TOKEN_URL,
-    refresh_token_endpoint=TOKEN_URL,
-    revoke_endpoint=REVOKE_URL
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    AUTHORIZE_URL,
+    TOKEN_URL,
+    TOKEN_URL
 )
 
 def load_data():
