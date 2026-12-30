@@ -4,27 +4,73 @@ import io
 import contextlib
 import json
 import os
+import hashlib
+import re
 import requests
 from streamlit_oauth import OAuth2Component
 
 st.set_page_config(page_title="Python Helper", page_icon="🐍", layout="wide")
 DATA_FILE = "user_progress.json"
 
-GOOGLE_CLIENT_ID = st.secrets["GOOGLE_CLIENT_ID"]
-GOOGLE_CLIENT_SECRET = st.secrets["GOOGLE_CLIENT_SECRET"]
-REDIRECT_URI = st.secrets["GOOGLE_REDIRECT_URI"]
+# =========================================================
+# GOOGLE OAUTH CONFIG (Streamlit Secrets with safe fallback)
+# =========================================================
+try:
+    GOOGLE_CLIENT_ID = st.secrets["GOOGLE_CLIENT_ID"]
+    GOOGLE_CLIENT_SECRET = st.secrets["GOOGLE_CLIENT_SECRET"]
+    REDIRECT_URI = st.secrets.get("GOOGLE_REDIRECT_URI", "http://localhost:8501")
+except Exception:
+    GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+    GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+    REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:8501")
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 
-oauth2 = OAuth2Component(
-    GOOGLE_CLIENT_ID,
-    GOOGLE_CLIENT_SECRET,
-    AUTHORIZE_URL,
-    TOKEN_URL,
-    TOKEN_URL
-)
+oauth2 = None
+if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET:
+    try:
+        oauth2 = OAuth2Component(
+            client_id=GOOGLE_CLIENT_ID,
+            client_secret=GOOGLE_CLIENT_SECRET,
+            authorize_endpoint=AUTHORIZE_URL,
+            token_endpoint=TOKEN_URL,
+            refresh_token_endpoint=TOKEN_URL,
+            revoke_endpoint=REVOKE_URL,
+        )
+    except TypeError:
+        # Fallback for older streamlit-oauth versions
+        oauth2 = OAuth2Component(
+            GOOGLE_CLIENT_ID,
+            GOOGLE_CLIENT_SECRET,
+            AUTHORIZE_URL,
+            TOKEN_URL,
+        )
+
+# =========================================================
+# HELPERS
+# =========================================================
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def is_valid_gmail(email: str) -> bool:
+    pattern = r"^[a-zA-Z0-9._%+-]+@gmail\.com$"
+    return bool(re.match(pattern, email.strip().lower()))
+
+def check_password_strength(password: str):
+    errors = []
+    if len(password) < 8:
+        errors.append("At least 8 characters long")
+    if not re.search(r"[A-Z]", password):
+        errors.append("At least one uppercase letter (A–Z)")
+    if not re.search(r"[a-z]", password):
+        errors.append("At least one lowercase letter (a–z)")
+    if not re.search(r"\d", password):
+        errors.append("At least one number (0–9)")
+    if not re.search(r"[!@#$%^&*(),.?\":{}|<>_\-+=/\\[\]~`]", password):
+        errors.append("At least one special character (!@#$%^&*)")
+    return errors
 
 def load_data():
     if not os.path.exists(DATA_FILE):
@@ -59,38 +105,42 @@ def save_quiz_score(score, total):
             save_data(data)
 
 def verify_google_id_token(id_token):
-    """
-    Verifies the Google ID token with Google's tokeninfo endpoint
-    and returns user profile info if valid.
-    """
     try:
         response = requests.get(
             "https://oauth2.googleapis.com/tokeninfo",
             params={"id_token": id_token},
-            timeout=10
+            timeout=10,
         )
         if response.status_code != 200:
             return None
-
         payload = response.json()
-
-        # Check audience matches your Client ID
         if payload.get("aud") != GOOGLE_CLIENT_ID:
             return None
-
-        # Ensure email is verified by Google
         if str(payload.get("email_verified", "")).lower() != "true":
             return None
-
         return {
             "email": payload.get("email", "").lower(),
             "name": payload.get("name", "Student"),
-            "picture": payload.get("picture", "")
         }
     except Exception:
         return None
 
-# Session state initialization
+def login_user(email, name):
+    data = load_data()
+    if email not in data:
+        data[email] = {
+            "username": name,
+            "password": "",
+            "completed_topics": [],
+            "best_quiz_score": 0,
+            "quiz_total": 10,
+        }
+        save_data(data)
+    st.session_state.logged_in = True
+    st.session_state.user_email = email
+    st.session_state.username = data[email].get("username", name)
+
+# Session state
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
 if "user_email" not in st.session_state:
@@ -99,69 +149,135 @@ if "username" not in st.session_state:
     st.session_state.username = ""
 
 # =========================================================
-# LOGIN / CREATE ACCOUNT WITH GOOGLE
+# LOGIN / CREATE ACCOUNT PAGE
 # =========================================================
 if not st.session_state.logged_in:
     st.title("🐍 Python Study Companion")
     st.subheader("🔐 Student Login & Progress Tracker")
-    st.write(
-        "Sign in with your **Google / Gmail** account. "
-        "Google will verify your real account, and your progress will be saved automatically."
-    )
+    st.write("Sign in with your account or continue with Google to save your coding progress and quiz scores.")
 
-    # Google OAuth Button
-    result = oauth2.authorize_button(
-        name="Continue with Google",
-        redirect_uri=REDIRECT_URI,
-        scope="openid email profile",
-        key="google_login",
-        icon="https://www.google.com/favicon.ico",
-        use_container_width=True
-    )
+    tab_login, tab_register = st.tabs(["Login", "Create Account"])
 
-    if result and "token" in result:
-        id_token = result["token"].get("id_token")
-        if id_token:
-            user_info = verify_google_id_token(id_token)
+    # ---------------- LOGIN TAB ----------------
+    with tab_login:
+        login_id = st.text_input(
+            "Username or Gmail ID",
+            placeholder="yourname@gmail.com or username",
+            key="login_id"
+        ).strip()
 
-            if user_info:
-                email = user_info["email"]
-                name = user_info["name"]
+        login_pass = st.text_input(
+            "Password",
+            type="password",
+            key="login_pass"
+        )
 
-              
-                if not email.endswith("@gmail.com"):
-                    st.error("Please sign in using a @gmail.com Google account.")
-                    st.stop()
-
-                data = load_data()
-
-                # Automatically create account record if this is a new Google user
-                if email not in data:
-                    data[email] = {
-                        "username": name,
-                        "completed_topics": [],
-                        "best_quiz_score": 0,
-                        "quiz_total": 10
-                    }
-                    save_data(data)
-                    st.success(f"Account created for {name} ({email})!")
-
-                # Log the user in
-                st.session_state.logged_in = True
-                st.session_state.user_email = email
-                st.session_state.username = data[email].get("username", name)
-                st.rerun()
+        if st.button("Login", use_container_width=True, key="btn_login"):
+            data = load_data()
+            email_key = None
+            if login_id.lower() in data:
+                email_key = login_id.lower()
             else:
-                st.error("Google token verification failed. Please try again.")
-        else:
-            st.error("No ID token received from Google.")
+                for em, rec in data.items():
+                    if rec.get("username", "").lower() == login_id.lower():
+                        email_key = em
+                        break
 
-    st.info(
-        "ℹ️ **How this works:** Clicking the button opens Google's official login page. "
-        "If you don't have a Google account, you can create one there. "
-        "Once signed in, Google confirms your real email and returns you to this app."
-    )
+            if not email_key:
+                st.error("Account not found. Please create an account first.")
+            elif not data[email_key].get("password"):
+                st.error("This account was created with Google. Please use 'Login with Google Account' below.")
+            elif data[email_key]["password"] != hash_password(login_pass):
+                st.error("Incorrect password.")
+            else:
+                login_user(email_key, data[email_key].get("username", "Student"))
+                st.rerun()
+
+    # ---------------- CREATE ACCOUNT TAB ----------------
+    with tab_register:
+        new_name = st.text_input("Username", placeholder="e.g., Ava", key="reg_name").strip()
+        new_email = st.text_input("Gmail Account", placeholder="yourname@gmail.com", key="reg_email").strip().lower()
+        new_pass = st.text_input("Create Strong Password", type="password", key="reg_pass")
+        confirm_pass = st.text_input("Confirm Password", type="password", key="reg_confirm")
+
+        st.caption(
+            "Password rules: Minimum **8 characters**, with at least **1 uppercase**, "
+            "**1 lowercase**, **1 number**, and **1 special character**."
+        )
+
+        if st.button("Create Account", use_container_width=True, key="btn_register"):
+            data = load_data()
+            pw_errors = check_password_strength(new_pass)
+
+            if not new_name:
+                st.warning("Please enter a username.")
+            elif not is_valid_gmail(new_email):
+                st.error("Please enter a valid **@gmail.com** address.")
+            elif new_email in data and data[new_email].get("password"):
+                st.error("This Gmail account already has a password account. Please log in.")
+            elif pw_errors:
+                st.error("Password is too weak:\n- " + "\n- ".join(pw_errors))
+            elif new_pass != confirm_pass:
+                st.error("Passwords do not match.")
+            else:
+                data[new_email] = {
+                    "username": new_name,
+                    "password": hash_password(new_pass),
+                    "completed_topics": [],
+                    "best_quiz_score": 0,
+                    "quiz_total": 10,
+                }
+                save_data(data)
+                st.success(f"Account created for **{new_name}**! You can now log in.")
+
+    # ---------------- GOOGLE LOGIN ----------------
+    st.markdown("---")
+    st.caption("Or sign in instantly with your verified Google account")
+
+    if oauth2 is None:
+        st.warning("Google login is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Streamlit Secrets.")
+    else:
+        result = oauth2.authorize_button(
+            name="Login with Google Account",
+            redirect_uri=REDIRECT_URI,
+            scope="openid email profile",
+            key="google_login",
+            icon="https://www.google.com/favicon.ico",
+            use_container_width=True,
+        )
+
+        if result and "token" in result:
+            id_token = result["token"].get("id_token")
+            if id_token:
+                user_info = verify_google_id_token(id_token)
+                if user_info:
+                    email = user_info["email"]
+                    name = user_info["name"]
+                    if not email.endswith("@gmail.com"):
+                        st.error("Please sign in using a @gmail.com Google account.")
+                        st.stop()
+                    login_user(email, name)
+                    st.rerun()
+                else:
+                    st.error("Google token verification failed.")
+            else:
+                st.error("No ID token received from Google.")
+
     st.stop()
+
+# =========================================================
+# REST OF YOUR APP STARTS HERE (UNCHANGED)
+# =========================================================
+current_email = st.session_state.user_email
+current_user = st.session_state.username
+all_users_data = load_data()
+user_record = all_users_data.get(
+    current_email,
+    {"username": current_user, "completed_topics": [], "best_quiz_score": 0, "quiz_total": 10}
+)
+completed_list = user_record.get("completed_topics", [])
+TOTAL_TOPICS = 28
+
 
 current_email = st.session_state.user_email
 current_user = st.session_state.username
